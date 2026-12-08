@@ -1,0 +1,13 @@
+# 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+services:
+  powerwall_apps:
+    restart: unless-stopped
+    runtime: runsc-systrap
+    cpus: 2
+    mem_limit: 8g
+    pids_limit: 2048
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

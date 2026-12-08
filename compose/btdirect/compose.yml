@@ -1,0 +1,40 @@
+# 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+name: btdirect
+services:
+  pre-flight-notices:
+    image: docker.io/library/busybox:stable-musl
+    container_name: btdirect_notices
+    restart: "no"
+    command: >
+      sh -c 'printf "1. %bDAC_OVERRIDE%b capability is required when adding a torrent from the command line with %bqbittorrent-nox --add-paused=true%b, otherwise you get %bQtLockedFile::lock(): file is not opened%b error.\n2. When using %brunsc%b need to set the Network Interface, eg Options > Advanced > Network Interface: wg0 (or tun0 with OpenVPN). Each restart this will need to be flicked to one of the other options and back to your interface of choice.\n" "\033[32m" "\033[0m" "\033[32m" "\033[0m" "\033[32m" "\033[0m" "\033[32m" "\033[0m"'
+
+  btdirect:
+    extends:
+      file: ../_common/app.yml
+      service: linuxserver-app
+    image: lscr.io/linuxserver/qbittorrent
+    container_name: btdirect
+    environment:
+      - WEBUI_PORT=8081
+    ports:
+      - "26210:26210/tcp"
+      - "26210:26210/udp"
+    volumes:
+      - /opt/appdata/btdirect:/config
+      - /mnt/shared/incoming:/mnt/shared/incoming
+      - /mnt/shared/movies:/mnt/shared/movies
+      - /mnt/shared/tv:/mnt/shared/tv
+    networks:
+      frontend:
+        ipv4_address: 172.32.0.2
+      traefik:
+
+networks:
+  frontend:
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: 172.32.0.0/16
+        - subnet: fd32:1::/48
+  traefik:
+    external: true

@@ -1,0 +1,103 @@
+# 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+name: wg2_usenet
+services:
+  wg2:
+    extends:
+      file: ../_common/app.yml
+      service: wireguard-app
+    image: lscr.io/linuxserver/wireguard:latest
+    container_name: wg2
+    hostname: wg2
+    ports:
+      - 127.0.0.1:6767:6767/tcp
+      - 127.0.0.1:8989:8989/tcp
+      - 127.0.0.1:7878:7878/tcp
+      - 127.0.0.1:8686:8686/tcp
+      - 127.0.0.1:9696:9696/tcp
+    volumes:
+      - /opt/appdata/wireguard/${WG2}.conf:/config/wg_confs/wg0.conf
+    networks:
+      frontend:
+        ipv4_address: 172.22.0.2
+      traefik:
+        ipv4_address: 172.20.0.3
+
+  sabnzbd:
+    extends:
+      file: ../_common/app.yml
+      service: linuxserver-app
+    image: lscr.io/linuxserver/sabnzbd:latest
+    container_name: sabnzbd
+    volumes:
+      - /opt/appdata/sabnzbd:/config
+      - /mnt/shared/usenet/watch:/mnt/shared/usenet/watch
+      - /mnt/shared/usenet/incoming:/mnt/shared/usenet/incoming
+      - /mnt/shared/usenet/completed:/mnt/shared/usenet/completed
+
+    network_mode: service:wg2
+
+  sonarr:
+    extends:
+      file: ../_common/app.yml
+      service: linuxserver-app
+    image: lscr.io/linuxserver/sonarr:latest
+    container_name: sonarr
+    volumes:
+      - /opt/appdata/sonarr:/config
+      - /mnt/shared/tv:/mnt/shared/tv
+      - /mnt/shared/usenet/watch:/mnt/shared/usenet/watch
+      - /mnt/shared/usenet/incoming:/mnt/shared/usenet/incoming
+      - /mnt/shared/usenet/completed:/mnt/shared/usenet/completed
+
+    network_mode: service:wg2
+
+  radarr:
+    extends:
+      file: ../_common/app.yml
+      service: linuxserver-app
+    image: lscr.io/linuxserver/radarr:latest
+    container_name: radarr
+    volumes:
+      - /opt/appdata/radarr:/config
+      - /mnt/shared/movies:/mnt/shared/movies
+      - /mnt/shared/usenet/watch:/mnt/shared/usenet/watch
+      - /mnt/shared/usenet/incoming:/mnt/shared/usenet/incoming
+      - /mnt/shared/usenet/completed:/mnt/shared/usenet/completed
+
+    network_mode: service:wg2
+
+  lidarr:
+    extends:
+      file: ../_common/app.yml
+      service: linuxserver-app
+    image: lscr.io/linuxserver/lidarr:latest
+    container_name: lidarr
+    volumes:
+      - /opt/appdata/lidarr:/config
+      - /mnt/shared/music/library:/mnt/shared/music/library
+      - /mnt/shared/usenet/watch:/mnt/shared/usenet/watch
+      - /mnt/shared/usenet/incoming:/mnt/shared/usenet/incoming
+      - /mnt/shared/usenet/completed:/mnt/shared/usenet/completed
+
+    network_mode: service:wg2
+
+  prowlarr:
+    extends:
+      file: ../_common/app.yml
+      service: linuxserver-app
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    volumes:
+      - /opt/appdata/prowlarr:/config
+
+    network_mode: service:wg2
+
+networks:
+  frontend:
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: 172.22.0.0/16
+        - subnet: fd22:1::/48
+  traefik:
+    external: true

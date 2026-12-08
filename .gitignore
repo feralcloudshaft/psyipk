@@ -1,0 +1,46 @@
+# 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+build/aerc-ui/nvim-linux-x86_64.deb
+build/aerc/selinux-aerc.cil
+build/aerc/nvim-linux-x86_64.deb
+build/aerc/rpm
+apps/fortress/selinux/*/selinux-fortress.cil
+apps/fortress/selinux/*/selinux-fortress.cil.orig
+apps/fortress/selinux/*/rpm
+build/neovim/nvim-linux-x86_64.deb
+build/opencode/cache
+build/opencode/roots
+build/snapclient/selinux-snapclient.cil
+build/snapclient/rpm
+compose/.env
+compose/flexo/flexo.env
+compose/harbor/harbor.yml
+compose/harbor/reset_password.sql
+compose/mumble/mumble.env
+compose/powerwall/data/pypowerwall.env
+compose/powerwall/data/telegraf.conf
+compose/powerwall/data/weather411.conf
+compose/rss/miniflux.env
+compose/smb/config.yml
+compose/syncthing/volumes.yml
+compose/traefik/data/traefik.env
+compose/traefik/data/traefik.yml
+compose/vaultwarden/vault.env
+container_data.json
+apps/crowdin/.env
+systemd/aerc/aerc-bridge.container
+systemd/aerc/davmail.container
+systemd/aerc/aerc-sync.container
+systemd/aerc/aerc-ui.container
+systemd/snapclient/snapclient.container
+systemd/syncthing/syncthing1.container
+systemd/syncthing/syncthing2.container
+
+# Private documentation. Never commit these -- they are host-operational notes,
+# progress records and design discussion, not part of the shipped repo. This is
+# here so `git add -A` cannot sweep them in; being merely untracked was not
+# enough protection.
+docs/
+
+# Conventional-commit message for the owner to `git commit -F` from. Scratch,
+# never tracked.
+COMMIT_MSG.txt

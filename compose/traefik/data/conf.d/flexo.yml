@@ -1,0 +1,19 @@
+# 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+http:
+  services:
+    flexo:
+      loadBalancer:
+        servers:
+          - url: http://flexo:9898
+
+  routers:
+    flexo-secure:
+      rule: Host(`flexo.{{ env "domain" }}`)
+      entryPoints:
+        - https
+      middlewares:
+        - hsts-headers@file
+        - secure-headers@file
+      tls:
+        certResolver: stepca
+      service: flexo@file

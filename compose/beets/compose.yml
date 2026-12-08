@@ -1,0 +1,14 @@
+# 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+name: beets
+services:
+  beets:
+    extends:
+      file: ../_common/app.yml
+      service: linuxserver-app
+    image: lscr.io/linuxserver/beets
+    container_name: beets
+    volumes:
+      - /opt/appdata/beets:/config
+      - /mnt/shared/music/incoming:/music/incoming
+      - /mnt/shared/music/outgoing:/music/outgoing
+    network_mode: container:wg3

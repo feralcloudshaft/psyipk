@@ -1,0 +1,42 @@
+{
+  "providers": {
+    "nano-gpt-allowlist": {
+      "canonical": "nano-gpt",
+      "name": "NanoGPT",
+      "settings": { "apiKey": "{file:/run/secrets/fortress/nanogpt}" },
+      "models": {
+        "deepseek/deepseek-v4.1-flash": {},
+        "deepseek/deepseek-v4-pro-0813": {},
+        "moonshotai/kimi-k3.1-pro": {},
+        "google/gemini-4-neon": {}
+      }
+    }
+  },
+  "policies": [
+    { "action": "provider.use", "resource": "nano-gpt", "effect": "deny" }
+  ],
+  "model": "nano-gpt-allowlist/deepseek/deepseek-v4.1-flash",
+  "agents": {
+    "title": { "model": "nano-gpt-allowlist/deepseek/deepseek-v4.1-flash" },
+    "plan": { "model": "nano-gpt-allowlist/moonshotai/kimi-k3.1-pro" },
+    "build": { "model": "nano-gpt-allowlist/deepseek/deepseek-v4.1-flash" }
+  },
+  "mcp": {
+    "servers": {
+      "semble": { "type": "local", "command": ["semble"], "protocol": "2026-07-28" },
+      "codebase_memory": { "type": "local", "command": ["code-index-mcp"], "protocol": "legacy" },
+      "repomix": { "type": "local", "command": ["repomix", "--mcp"], "protocol": "2026-07-28" },
+      "lean_ctx": { "type": "local", "command": ["lean-ctx", "mcp"], "protocol": "2026-07-28" }
+    }
+  },
+  "lsp": {
+    "ty": {
+      "command": ["ty", "server"],
+      "extensions": [".py", ".pyi"]
+    },
+    "bash": {
+      "command": ["bash-language-server", "start"],
+      "extensions": [".sh", ".bash", ".bashrc", ".profile"]
+    }
+  }
+}

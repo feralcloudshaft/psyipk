@@ -1,0 +1,7 @@
+services:
+  syncthing_apps:
+    extends:
+      file: ../_common/app.yml
+      service: linuxserver-app
+    cap_add:
+      - SYS_NICE

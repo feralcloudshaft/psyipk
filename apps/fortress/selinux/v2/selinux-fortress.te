@@ -1,0 +1,235 @@
+policy_module(selinux-fortress, 1.0)
+
+# This policy carries a consolidated hardening pass. Where a tightening was
+# considered and REJECTED, the "KEPT deliberately" / "intentionally NOT used"
+# note beside it states why. Do not strip those permissions blind.
+
+gen_require(`
+    type container_runtime_t;
+    type container_file_t;
+    type sysfs_t;
+    type tmpfs_t;
+    type node_t;
+    type netif_t;
+    class process2 nnp_transition;
+
+    # Required for Polkit/PAM enhancements
+    type policykit_auth_t;
+    type faillog_t;
+    type systemd_homed_t;
+
+    # Explicitly require the dbus class and its permissions
+    class dbus send_msg;
+
+    # Core system infrastructure attributes mapping container access parameters
+    attribute container_domain;
+    attribute container_net_domain;
+    attribute mcs_constrained_type;
+
+    # Explicitly pull roles into scope for the transition setup
+    role system_r;
+')
+
+########################################
+# Declarations
+########################################
+type fortress_agent_t;
+domain_type(fortress_agent_t)
+
+# Register as standard container domains to handle dynamic MCS scaling natively
+# This mirrors the successful aerc integration and clears the s0 level boundary blocks.
+typeattribute fortress_agent_t container_domain;
+typeattribute fortress_agent_t container_net_domain;
+typeattribute fortress_agent_t mcs_constrained_type;
+
+type fortress_src_t;
+files_type(fortress_src_t)
+
+type fortress_cache_t;
+files_type(fortress_cache_t)
+
+type fortress_config_t;
+files_type(fortress_config_t)
+
+type fortress_port_t;
+corenet_port(fortress_port_t)
+
+# Automatically label new files with the correct type at runtime
+type_transition fortress_agent_t fortress_src_t:dir fortress_src_t;
+type_transition fortress_agent_t fortress_cache_t:dir fortress_cache_t;
+type_transition fortress_agent_t fortress_config_t:dir fortress_config_t;
+
+# Managed domain transition from Podman/crun
+allow container_runtime_t fortress_agent_t:process { transition dyntransition siginh rlimitinh noatsecure getcap getattr getsched share };
+virt_sandbox_domain(fortress_agent_t)
+
+# Establish role tracking consistency for the process instantiation
+role_transition system_r fortress_agent_t:process system_r;
+
+# Entrypoint permissions for the container overlay filesystem paths
+# Allows files inside the image (like bash or opencode) to act as entrypoints.
+allow fortress_agent_t container_file_t:file entrypoint;
+
+# Allows crun to shift domains when no-new-privileges is active
+allow container_runtime_t fortress_agent_t:process2 { nnp_transition };
+
+########################################
+# Network
+########################################
+# execmem KEPT deliberately: the CPython 3.14 JIT executes from writable memory;
+# removing it was considered and breaks JIT at serve time.
+allow fortress_agent_t self:process { execmem fork signal_perms setsched };
+# shm { ... map } intentionally NOT used: `map` is not a valid class-shm perm
+# in the targeted policy (build fails); execmem + tmpfs file map cover mmap.
+allow fortress_agent_t self:shm { create destroy read write };
+
+# TCP/UDP for server and client
+allow fortress_agent_t self: { tcp_socket udp_socket } { create_stream_socket_perms connect getattr setattr read write };
+allow fortress_agent_t self:tcp_socket { listen accept };
+
+# Bind for the OpenCode server, Connect for the TUI Client
+allow fortress_agent_t fortress_port_t:tcp_socket { name_bind name_connect };
+
+sysnet_dns_name_resolve(fortress_agent_t)
+corenet_tcp_connect_http_port(fortress_agent_t)
+corenet_tcp_connect_postgresql_port(fortress_agent_t)
+
+# Listener requires node_bind on node_t: this host labels 127.0.0.0/8 (and all
+# other addresses) as node_t, so any in-pod TCP listener — including the
+# loopback 127.0.0.1:4096 the server binds — needs node_bind. There is no
+# distinct loopback nodecon to narrow this any further. Listen-side hardening
+# instead comes from the name_bind scoping (fortress_port_t only, so no
+# arbitrary-port listeners). UDP node_bind likewise restored: the seat's DNS
+# resolver is reached over a UDP client socket (systemd-resolved on
+# 127.0.0.53:53), whose implicit source-port bind requires node_bind — without
+# it, uv/pip installs fail with DNS/Permission-denied (os error 13).
+allow fortress_agent_t node_t:tcp_socket node_bind;
+allow fortress_agent_t node_t:udp_socket node_bind;
+
+########################################
+# Internal Container File System Execution
+########################################
+# Read and execute container image files
+allow fortress_agent_t container_file_t:dir { list_dir_perms read open getattr search };
+allow fortress_agent_t container_file_t:file { read_file_perms execute map open getattr };
+allow fortress_agent_t container_file_t:lnk_file { read getattr };
+corecmd_exec_bin(fortress_agent_t)
+corecmd_exec_shell(fortress_agent_t)
+
+########################################
+# Data Access
+########################################
+
+# Workspace source files
+allow fortress_agent_t fortress_src_t:dir { manage_dir_perms relabelfrom relabelto };
+# `execute` restored deliberately. Removed by 5164aa9 ("tighten policy"), whose
+# stated intent was to stop a hostile seat agent running planted ELF binaries
+# straight out of the workspace tree. Reversed on 2026-09-30: a seat agent is
+# expected to install and run tooling with uv, and `uv venv` / `uv sync` place
+# the environment INSIDE the project, so `.venv/bin/*` console scripts
+# (pytest, ruff, black) land under fortress_src_t and `uv run <tool>` cannot
+# exec them. uv's own cache (~/.cache/uv -> fortress_cache_t) and ~/.local
+# (container_file_t) were already executable, so this rule was the odd one out.
+#
+# RESIDUAL RISK, accepted knowingly: 5164aa9's control was bypassable anyway.
+# manage_file_perms here, plus execute on fortress_cache_t:file and tmpfs_t:file,
+# lets a hostile seat stage a payload under ~/.cache/fortress or a tmpfs mount
+# and exec it there. So this raises the cost of running a planted binary rather
+# than preventing it. Narrowing the cache/tmpfs execute perms -- not this rule
+# -- is the change that would actually close that path.
+#
+# `execute_no_trans` is required IN ADDITION to `execute`, not instead of it.
+# The type_transition rules above cover :dir only -- there is no transition on
+# fortress_src_t:file -- so a process that execs one STAYS in fortress_agent_t
+# and SELinux then demands execute_no_trans. Without it the exec gets as far as
+# the kernel's binfmt_script handler and then fails to exec the shebang
+# interpreter, surfacing as `bad interpreter: Permission denied` plus an AVC
+# `denied { execute_no_trans }`. That is what broke `just fortress-plan`, which
+# runs ./apps/fortress/fortress-exec directly. tmpfs_t:file below already got
+# this right; these two rules did not.
+allow fortress_agent_t fortress_src_t:file { manage_file_perms relabelfrom relabelto map ioctl execute execute_no_trans };
+allow fortress_agent_t fortress_src_t:lnk_file { manage_lnk_file_perms relabelfrom relabelto };
+
+# Needed so uv can execute compiled wheels/binaries inside persistent cache folder
+allow fortress_agent_t fortress_cache_t:dir { manage_dir_perms relabelfrom relabelto };
+# Same execute_no_trans requirement as fortress_src_t:file above: line 36
+# transitions :dir only, so exec'ing a cached binary stays in fortress_agent_t.
+allow fortress_agent_t fortress_cache_t:file { manage_file_perms relabelfrom relabelto map ioctl execute execute_no_trans };
+allow fortress_agent_t fortress_cache_t:lnk_file { manage_lnk_file_perms };
+# Upstream's control socket falls back to $XDG_RUNTIME_DIR (under the cache
+# bind, fortress_cache_t) when HERMES_HOME cannot host a socket; allow the
+# same scoped socket operations there.
+allow fortress_agent_t fortress_cache_t:sock_file { create getattr open read write setattr unlink };
+
+# Fortress config persistence — read/write with map for mmap-based tools.
+# Hermes keeps its HERMES_HOME under fortress_config_t and its plugin/config
+# install path uses git (creates links) plus shutil.copy2/copytree, which
+# copies the protected security.selinux xattr and therefore needs
+# relabelfrom/relabelto even when preserving the same type. Match the
+# source/cache grants; relabelto on other types (e.g. container_file_t) stays
+# denied so config files cannot be retyped into image content.
+allow fortress_agent_t fortress_config_t:dir { manage_dir_perms relabelfrom relabelto };
+allow fortress_agent_t fortress_config_t:file { manage_file_perms relabelfrom relabelto map ioctl };
+allow fortress_agent_t fortress_config_t:lnk_file { manage_lnk_file_perms relabelfrom relabelto };
+# Hermes gateway control socket lives under HERMES_HOME (fortress_config_t):
+# the gateway creates/binds $HERMES_HOME/gateway.sock and the TUI connects to
+# it (and removes a stale socket). Scoped to that directory's sock_file type.
+allow fortress_agent_t fortress_config_t:sock_file { create getattr open read write setattr unlink };
+
+# Common safe ioctls (TCGETS, FIONCLEX, FIOCLEX, TIOCGWINSZ) for Secureblue ioctl filtering
+allowxperm fortress_agent_t {
+    fortress_src_t
+    fortress_cache_t
+    fortress_config_t
+}:file ioctl { 0x5401 0x5450 0x5451 0x5413 };
+
+# Required for 'keep-id' and mapping
+allow fortress_agent_t self:cap_userns { fowner chown fsetid };
+
+# Transient symlinks for virtual environments
+allow fortress_agent_t self:lnk_file manage_lnk_file_perms;
+
+########################################
+# Standard Infrastructure & Kernel Lookups
+########################################
+userdom_use_user_terminals(fortress_agent_t)
+
+# sysfs dev reads and /proc symlink reads stay dropped (no AVCs fired for
+# them across the workload). cgroup + system-state reads were restored on
+# AVC evidence: the runtime (node/opencode/memory-guard) reads cgroup2
+# cpu/memory limits and /proc/version + /proc/meminfo at boot.
+fs_read_cgroup_files(fortress_agent_t)
+kernel_read_system_state(fortress_agent_t)
+
+# Handle the .local tmpfs mount (map + execute for pip3)
+fs_manage_tmpfs_dirs(fortress_agent_t)
+fs_manage_tmpfs_files(fortress_agent_t)
+# tmpfs execute KEPT deliberately: pip3 runs its .local payload off this tmpfs
+# mount; removing it was considered and breaks package installs.
+allow fortress_agent_t tmpfs_t:file { execute execute_no_trans map };
+
+allow fortress_agent_t self:fifo_file manage_fifo_file_perms;
+allow fortress_agent_t self:unix_stream_socket create_stream_socket_perms;
+# The Hermes gateway and TUI run as separate containers in the same
+# fortress_agent_t domain and talk over that Unix control socket, so the
+# connectto check is domain-self. No cross-domain connectto is granted.
+allow fortress_agent_t self:unix_stream_socket connectto;
+
+# FIFO to the container runtime KEPT deliberately: podman attach/logs routes
+# opencode's stdio through container_runtime_t pipes; removing this rule denies
+# read/write at seat start (server fails to boot). The specific `fd use` on
+# container_runtime_t was dropped, but the boolean-gated `domain_fd_use` rule
+# still permits fd passing until that boolean is disabled.
+allow fortress_agent_t container_runtime_t:fifo_file { read write append getattr ioctl };
+
+########################################
+# System Authentication Enhancements
+########################################
+# Allows polkit authentication agents to manage the faillock directory
+# tracking failed logins on tmpfs layouts, and permits required DAC capabilities.
+allow policykit_auth_t faillog_t:dir { write add_name search };
+allow policykit_auth_t self:capability { dac_read_search dac_override };
+
+# Authorises D-Bus communication between policykit_auth_t and systemd_homed_t
+# over dbus-broker, clearing benign communication bottlenecks.
+allow policykit_auth_t systemd_homed_t:dbus send_msg;
